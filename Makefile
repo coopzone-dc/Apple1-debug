@@ -10,6 +10,7 @@ OBJ      = $(TARGET).o
 BIN      = $(TARGET).bin
 WOZ      = $(TARGET).woz
 MAP      = $(TARGET).map
+LBL      = $(TARGET).lbl
 
 .PHONY: all clean
 
@@ -24,10 +25,10 @@ $(OBJ): $(SRC) $(INC)
 	$(CA65) --cpu 6502 -o $@ $<
 
 $(BIN): $(OBJ) $(CFG)
-	$(LD65) -C $(CFG) -m $(MAP) -o $@ $<
+	$(LD65) -C $(CFG) -m $(MAP) -Ln $(LBL) -o $@ $<
 
 $(WOZ): $(BIN) bin2woz.py
 	$(PYTHON) bin2woz.py $< $@ --start 0xF000 --width 16
 
 clean:
-	rm -f $(OBJ) $(BIN) $(WOZ) $(MAP)
+	rm -f $(OBJ) $(BIN) $(WOZ) $(MAP) $(LBL)

@@ -73,6 +73,9 @@ SIGVAL2 = $A5
 
         .segment "CODE"
 
+        ; exported so they appear in the ld65 map file (dbg.map)
+        .export DBG_ENTRY, INSTALL_VEC
+
 ; ----------------------------------------------------------------------------
 ; Entry point ($F000)
 ; ----------------------------------------------------------------------------

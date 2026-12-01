@@ -68,6 +68,6 @@ executed instruction is printed, then the registers, then the next instruction.
   so bit 5 then shows as `.`; this is harmless, the CPU ignores bit 5 and bit 4 when
   the status is restored.
 
-`INSTALL_VEC` (end of dbg.s, address is in dbg.map after `make`) writes `JMP $F000` at
+`INSTALL_VEC` (end of dbg.s, address is in dbg.lbl after `make`; writes `JMP $F000` at
 $0000 for WozMon ROMs whose BRK/IRQ vector points there. It is never called
 automatically: JSR to it, or run it from WozMon.
