@@ -15,6 +15,7 @@
 ;              still stepped over, since a ROM can't be patched)
 ;   G          go: resume at the displayed PC
 ;   P addr     set PC (then G to run from there)
+;   Q          quit: abort back to WozMon
 ;   A/X/Y/F dd set register A, X, Y or the status register
 ;   ?          help
 ;
@@ -33,6 +34,7 @@
 
 ; ---- Apple-1 / Replica-1 hardware & WozMon ---------------------------------
 ECHO    = $FFEF                 ; WozMon: print char in A (preserves A,X,Y)
+WOZMON  = $FF00                 ; WozMon entry used by Q (standard RESET entry)
 KBD     = $D010                 ; keyboard data
 KBDCR   = $D011                 ; keyboard control (bit 7 = key ready)
 
@@ -212,14 +214,14 @@ CMD_LOOP:
         RTS
 
 CMD_KEYS:
-        .byte   "RDHMSJGPAXYF?"
+        .byte   "RDHMSJGPAXYFQ?"
 CMD_COUNT = * - CMD_KEYS
 CMD_LO: .byte   <(CMD_REGS-1),<(CMD_DIS-1),<(CMD_HEX-1),<(CMD_MOD-1)
         .byte   <(CMD_STEP-1),<(CMD_JSTEP-1),<(CMD_GO-1),<(CMD_PC-1),<(CMD_SETA-1)
-        .byte   <(CMD_SETX-1),<(CMD_SETY-1),<(CMD_SETF-1),<(CMD_HELP-1)
+        .byte   <(CMD_SETX-1),<(CMD_SETY-1),<(CMD_SETF-1),<(CMD_QUIT-1),<(CMD_HELP-1)
 CMD_HI: .byte   >(CMD_REGS-1),>(CMD_DIS-1),>(CMD_HEX-1),>(CMD_MOD-1)
         .byte   >(CMD_STEP-1),>(CMD_JSTEP-1),>(CMD_GO-1),>(CMD_PC-1),>(CMD_SETA-1)
-        .byte   >(CMD_SETX-1),>(CMD_SETY-1),>(CMD_SETF-1),>(CMD_HELP-1)
+        .byte   >(CMD_SETX-1),>(CMD_SETY-1),>(CMD_SETF-1),>(CMD_QUIT-1),>(CMD_HELP-1)
 
 ; ----------------------------------------------------------------------------
 ; R: registers + next instruction
@@ -362,6 +364,15 @@ SETREG: LDA     #'='
         STA     $00,X
         JMP     CMD_REGS
 @Done:  JMP     CMD_LOOP
+
+; ----------------------------------------------------------------------------
+; Q: abort back to WozMon (target's stack pointer restored first)
+; ----------------------------------------------------------------------------
+CMD_QUIT:
+        JSR     CRLF
+        LDX     REG_SP
+        TXS
+        JMP     WOZMON
 
 ; ----------------------------------------------------------------------------
 ; ?: help
@@ -970,6 +981,7 @@ S_HELP: .byte   "R       REGISTERS",CR
         .byte   "J       STEP (INTO JSR)",CR
         .byte   "G       GO (RESUME AT PC)",CR
         .byte   "P AD    SET PC",CR
+        .byte   "Q       QUIT TO WOZMON",CR
         .byte   "A X Y F DD  SET REGISTER",0
 
 ; ----------------------------------------------------------------------------
