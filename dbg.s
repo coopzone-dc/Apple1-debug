@@ -5,11 +5,11 @@
 ; itself uses only NMOS 6502 instructions so it runs on either CPU, but the
 ; disassembler/stepper understand the whole 65C02 instruction set.
 ;
-; Commands (single key, upper or lower case):
+; Commands (enter a complete line; upper/lower case accepted):
 ;   R          show registers and the next instruction
-;   D [addr]   disassemble 8 instructions   (Enter = start at saved PC)
-;   H [addr]   hex dump 64 bytes            (Enter = continue)
-;   M addr dd  modify memory (hex bytes, Enter ends)
+;   D [addr][nn] disassemble nn instructions (hex; default 08)
+;   H [addr]   hex dump 64 bytes (default start = saved PC)
+;   M addr ... modify memory using space-separated hex bytes
 ;   S          step one instruction (steps OVER JSR), then show it and the next
 ;   J          like S but follows a JSR into the subroutine (a JSR into ROM is
 ;              still stepped over, since a ROM can't be patched)
@@ -41,6 +41,9 @@ KBDCR   = $D011                 ; keyboard control (bit 7 = key ready)
 CR      = $0D
 ESC     = $1B
 
+; Set to 0 when debugging a 65C02, whose JMP ($xxFF) does not page-wrap.
+NMOS_JMP_WRAP = 1
+
 ; ---- Zero page workspace: 31 bytes, move ZP_BASE if your program uses these -
 ZP_BASE = $E0
 
@@ -69,6 +72,12 @@ TOP     = ZP_BASE+23            ; original byte under each trap
 TACT    = ZP_BASE+25            ; = checksum of the slot while it is planted
 TSIG    = ZP_BASE+27            ; = SIGVAL1,SIGVAL2 once the area is initialised
 LASTPC  = ZP_BASE+29            ; address of the instruction S last executed
+
+; Line buffer is outside WozMon's $0200-$027F input area.
+LINEBUF = $02A0
+LINE_LEN = $02E0
+LINE_POS = $02E1
+LINE_MAX = 64
 
 SIGVAL1 = $5A
 SIGVAL2 = $A5
@@ -189,21 +198,28 @@ DBG_ENTRY:
         JSR     PRT_INSN
 
 ; ----------------------------------------------------------------------------
-; Command loop
+; Line input and command loop
 ; ----------------------------------------------------------------------------
 CMD_LOOP:
         JSR     CRLF
         LDA     #'>'
         JSR     PUTC
-        JSR     GET_KEY
-        CMP     #CR             ; a stray Enter just redraws the prompt
-        BEQ     CMD_LOOP
-        JSR     PUTC
+        JSR     READ_LINE
+        LDY     #0
+@Lead:  CPY     LINE_LEN
+        BCS     CMD_LOOP
+        LDA     LINEBUF,Y
+        CMP     #' '
+        BNE     @Find
+        INY
+        BNE     @Lead
+@Find:  INY                     ; argument parser starts after command letter
+        STY     LINE_POS
         LDX     #CMD_COUNT-1
-@Find:  CMP     CMD_KEYS,X
+@Scan:  CMP     CMD_KEYS,X
         BEQ     @Hit
         DEX
-        BPL     @Find
+        BPL     @Scan
         LDA     #'?'
         JSR     PUTC
         JMP     CMD_LOOP
@@ -232,28 +248,35 @@ CMD_REGS:
         JMP     CMD_LOOP
 
 ; ----------------------------------------------------------------------------
-; D [addr]: disassemble 8 instructions
+; D [addr] [nn]: disassemble nn instructions (hex; default 08)
 ; ----------------------------------------------------------------------------
 CMD_DIS:
         JSR     GET_ADDR
-        BCC     @Set
+        BCC     @Count
         BNE     @Cancel         ; garbage: abort
         LDA     PC_L            ; Enter: start at the saved PC
         STA     ADR_L
         LDA     PC_H
         STA     ADR_H
-@Set:   LDA     ADR_L
+        LDA     #8              ; Enter at address prompt: default count
+        BNE     @SetCount
+@Count: JSR     GET_BYTE        ; optional two-digit hex instruction count
+        BCC     @SetCount
+        CMP     #CR
+        BNE     @Cancel         ; malformed count
+        LDA     #8              ; Enter: default count
+@SetCount:
+        BEQ     @Cancel         ; zero instructions is not useful
+        PHA                     ; preserve count while loading the start PC
+        LDA     ADR_L
         STA     DP_L
         LDA     ADR_H
         STA     DP_H
-        LDX     #8
-@Line:  TXA
-        PHA
-        JSR     CRLF
-        JSR     DIS_ONE
         PLA
-        TAX
-        DEX
+        STA     ADR_H           ; reuse ADR_H as the remaining count
+@Line:  JSR     CRLF
+        JSR     DIS_ONE
+        DEC     ADR_H
         BNE     @Line
 @Cancel:
         JMP     CMD_LOOP
@@ -304,8 +327,7 @@ CMD_HEX:
         JMP     CMD_LOOP
 
 ; ----------------------------------------------------------------------------
-; M addr: modify memory.  Type hex bytes; spaces are ignored; anything else
-; (Enter, Esc ...) ends.
+; M addr bytes...: modify memory from the command line.
 ; ----------------------------------------------------------------------------
 CMD_MOD:
         JSR     GET_ADDR
@@ -321,8 +343,6 @@ CMD_MOD:
         JSR     SPACE
 @Byte:  JSR     GET_BYTE
         BCC     @Store
-        CMP     #' '
-        BEQ     @Byte
         BNE     @Done
 @Store: LDY     #0
         STA     (ADR_L),Y
@@ -334,7 +354,7 @@ CMD_MOD:
 @Done:  JMP     CMD_LOOP
 
 ; ----------------------------------------------------------------------------
-; P addr: set PC          A/X/Y/F dd: set a register
+; P addr: set PC          A/X/Y/F byte: set a register
 ; ----------------------------------------------------------------------------
 CMD_PC:
         JSR     GET_ADDR
@@ -357,9 +377,7 @@ CMD_SETY:
         BNE     SETREG
 CMD_SETF:
         LDX     #REG_P
-SETREG: LDA     #'='
-        JSR     PUTC
-        JSR     GET_BYTE
+SETREG: JSR     GET_BYTE
         BCS     @Done
         STA     $00,X
         JMP     CMD_REGS
@@ -511,7 +529,20 @@ STEP_TARGET:
 @Load:  LDY     #0
         LDA     (ADR_L),Y
         STA     TGT_L
+        .if NMOS_JMP_WRAP
+        LDA     ADR_L           ; NMOS 6502 JMP ($xxFF) reads high byte at $xx00
+        CMP     #$FF
+        BNE     @NextPage
+        LDA     #$00
+        STA     ADR_L
+        LDY     #0
+        BEQ     @GetHigh
+@NextPage:
+        LDY     #1
+        .else
         INY
+        .endif
+@GetHigh:
         LDA     (ADR_L),Y
         STA     TGT_H
         RTS
@@ -879,10 +910,10 @@ PRT_NIB:
         ADC     #6              ; carry is set here: adds 7
 @Out:   JMP     PUTC
 
-; GET_KEY: wait for a key, return it in A (7 bit, upper case)
-GET_KEY:
+; READ_KEY: wait for a physical key, return it in A (7 bit, upper case)
+READ_KEY:
         LDA     KBDCR
-        BPL     GET_KEY
+        BPL     READ_KEY
         LDA     KBD
         AND     #$7F
         CMP     #'a'
@@ -892,7 +923,57 @@ GET_KEY:
         AND     #$DF
 @Ok:    RTS
 
-; GET_NIBBLE: C=0, A=0..15 for a hex key (echoed); C=1, A=key otherwise
+; READ_LINE: collect a command, echoing it; BS, DEL, '_' edit; ESC cancels.
+READ_LINE:
+        LDA     #0
+        STA     LINE_LEN
+@Key:   JSR     READ_KEY
+        CMP     #CR
+        BEQ     @Done
+        CMP     #ESC
+        BEQ     @Cancel
+        CMP     #$08
+        BEQ     @Back
+        CMP     #$7F
+        BEQ     @Back
+        CMP     #'_'
+        BEQ     @Back
+        LDX     LINE_LEN
+        CPX     #LINE_MAX
+        BCS     @Key            ; ignore characters past the buffer limit
+        STA     LINEBUF,X
+        INC     LINE_LEN
+        JSR     PUTC
+        JMP     @Key
+@Back:  LDA     LINE_LEN
+        BEQ     @Key
+        DEC     LINE_LEN
+        LDA     #'_'
+        JSR     PUTC            ; Apple-1 monitor backspace convention
+        JMP     @Key
+@Cancel:
+        LDA     #0
+        STA     LINE_LEN
+@Done:  JSR     CRLF
+        RTS
+
+; GET_KEY: next non-space command character, or CR at end of buffered line.
+GET_KEY:
+        LDX     LINE_POS
+@Next:  CPX     LINE_LEN
+        BCS     @End
+        LDA     LINEBUF,X
+        INX
+        STX     LINE_POS
+        CMP     #' '
+        BEQ     @Next
+        CMP     #$09
+        BEQ     @Next
+        RTS
+@End:   LDA     #CR
+        RTS
+
+; GET_NIBBLE: C=0, A=0..15 for a hex key; C=1, A=key otherwise
 GET_NIBBLE:
         JSR     GET_KEY
         CMP     #'0'
@@ -903,13 +984,11 @@ GET_NIBBLE:
         BCC     @Bad
         CMP     #'F'+1
         BCS     @Bad
-        JSR     PUTC
         SEC
         SBC     #'A'-10
         CLC
         RTS
-@Dig:   JSR     PUTC
-        AND     #$0F
+@Dig:   AND     #$0F
         CLC
         RTS
 @Bad:   SEC
@@ -974,9 +1053,9 @@ S_P:    .byte   "P=",0
 S_NOSTEP:
         .byte   " CAN'T STEP",0
 S_HELP: .byte   "R       REGISTERS",CR
-        .byte   "D [AD]  DISASSEMBLE, ENTER=PC",CR
+        .byte   "D [AD] [NN] DISASSEMBLE",CR
         .byte   "H [AD]  HEX DUMP",CR
-        .byte   "M AD DD MODIFY, ENTER ENDS",CR
+        .byte   "M AD BYTES  MODIFY MEMORY",CR
         .byte   "S       STEP (OVER JSR)",CR
         .byte   "J       STEP (INTO JSR)",CR
         .byte   "G       GO (RESUME AT PC)",CR

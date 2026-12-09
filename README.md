@@ -1,27 +1,34 @@
 # DBG - 6502/65C02 debugger for Apple-1 / Replica-1 at $F000
 
 Build: `make` (needs cc65 + python3) -> `dbg.bin`, `dbg.woz` (paste into WozMon).
-`dbg.woz` here was produced by my own test assembler, not ca65; rebuild with `make`
-if you want the real thing.
 
 ## Hooking it up
 BRK jumps through the vector at $FFFE. On a stock Apple-1 ROM that vector points at
 $0000, so put `4C 00 F0` (JMP $F000) at $0000, or point the vector at $F000 directly.
 (`JMP $F000` from normal code does NOT work: there is no BRK stack frame to read.)
 Needs WozMon's ECHO at $FFEF. Uses zero page $E0-$FE (change `ZP_BASE` in dbg.s).
+`NMOS_JMP_WRAP` defaults to `1` for the Apple-1's NMOS 6502 `JMP ($xxFF)` page-wrap
+behavior; set it to `0` in dbg.s when building for a 65C02.
 
-## Commands (key only, no Enter needed)
-    R          registers + next instruction
-    D [addr]   disassemble 8 instructions (Enter = from saved PC)
-    H [addr]   hex dump 64 bytes + ASCII  (Enter = continue)
-    M addr dd  poke hex bytes, Enter ends
-    S          step one instruction (steps over JSR), shows it + next
-    J          like S but follows a JSR into the subroutine
-    G          go: resume at the displayed PC
-    P addr     set PC (then G)
-    A/X/Y/F dd set A, X, Y, status
-    Q          quit: abort back to WozMon (jumps to WOZMON = $FF00, set in dbg.s)
-    ?          help
+Every command is entered as a line and runs when you press Enter. Commands and
+hex digits are case-insensitive. Backspace, Delete, or `_` erases a character;
+Escape cancels the line.
+
+    R                 registers + next instruction
+    D [addr] [count]  disassemble count instructions (hex; default 08)
+    H [addr]          hex dump 64 bytes + ASCII (Enter continues)
+    M addr byte...    modify memory with space-separated hex bytes
+    S                 step one instruction (steps over JSR), shows it + next
+    J                 like S but follows a JSR into the subroutine
+    G                 go: resume at the displayed PC
+    P addr            set PC (then G)
+    A/X/Y/F byte      set A, X, Y, or status
+    Q                 quit: return to WozMon
+    ?                 help
+
+Examples: `D` disassembles 8 instructions from the saved PC; `D 2000 10` lists
+16 instructions from `$2000`; `H 2000` dumps memory; `M 2000 A9 01` writes two
+bytes. The line buffer reserves `$02A0-$02E1` while the debugger is active.
 
 Conventions: BRK is a 1-byte instruction (resume at the next byte).
 
