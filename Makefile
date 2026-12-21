@@ -28,7 +28,7 @@ $(BIN): $(OBJ) $(CFG)
 	$(LD65) -C $(CFG) -m $(MAP) -Ln $(LBL) -o $@ $<
 
 $(WOZ): $(BIN) bin2woz.py
-	$(PYTHON) bin2woz.py $< $@ --start 0xF000 --width 16
+	$(PYTHON) bin2woz.py $< $@ --start 0xF000 --width 16 --crlf
 
 clean:
 	rm -f $(OBJ) $(BIN) $(WOZ) $(MAP) $(LBL)

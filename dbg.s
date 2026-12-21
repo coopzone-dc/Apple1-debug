@@ -91,6 +91,7 @@ SIGVAL2 = $A5
 ; Entry point ($F000)
 ; ----------------------------------------------------------------------------
 DBG_ENTRY:
+	SEI			;disable hardware interupts 
         STA     REG_A
         STX     REG_X
         STY     REG_Y
