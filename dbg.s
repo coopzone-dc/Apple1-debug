@@ -1014,11 +1014,18 @@ GET_BYTE:
         SEC
         RTS
 
-; GET_ADDR: read an optional 4 digit address into ADR.
+; GET_ADDR: read an optional 4 digit address into ADR, with optional $ prefix.
 ;   C=0           address entered
 ;   C=1, Z=1      Enter pressed, no address (ADR unchanged)
 ;   C=1, Z=0      anything else: cancel
 GET_ADDR:
+        JSR     GET_KEY
+        CMP     #CR
+        BEQ     @Empty
+        CMP     #'$'
+        BEQ     @Digits
+        DEC     LINE_POS        ; return the first digit to the parser
+@Digits:
         JSR     GET_BYTE
         BCS     @Fail
         STA     TGT_L
@@ -1031,6 +1038,7 @@ GET_ADDR:
         RTS
 @Fail:  CMP     #CR
         BNE     @Bad
+@Empty:
         SEC                     ; Z=1 from the compare
         RTS
 @Bad:   LDA     #1

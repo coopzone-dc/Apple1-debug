@@ -28,7 +28,9 @@ Escape cancels the line.
 
 Examples: `D` disassembles 8 instructions from the saved PC; `D 2000 10` lists
 16 instructions from `$2000`; `H 2000` dumps memory; `M 2000 A9 01` writes two
-bytes. The line buffer reserves `$02A0-$02E1` while the debugger is active.
+bytes. Addresses use four hex digits and may have a `$` prefix. For example,
+`P $0300` sets the saved PC to `0300`, and `G` resumes execution there.
+The line buffer reserves `$02A0-$02E1` while the debugger is active.
 
 Conventions: BRK is a 1-byte instruction (resume at the next byte).
 

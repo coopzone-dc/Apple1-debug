@@ -1,14 +1,14 @@
 Modules list:
 -------------
 dbg.o:
-    CODE              Offs=000000  Size=000A9D  Align=00001  Fill=0000
+    CODE              Offs=000000  Size=000AAB  Align=00001  Fill=0000
 
 
 Segment list:
 -------------
 Name                   Start     End    Size  Align
 ----------------------------------------------------
-CODE                  00F000  00FA9C  000A9D  00001
+CODE                  00F000  00FAAA  000AAB  00001
 
 
 Exports list by name:

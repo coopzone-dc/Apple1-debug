@@ -22,7 +22,7 @@ $(INC): gentab.py
 
 # the debugger itself is plain NMOS 6502 code, so it runs on 6502 and 65C02
 $(OBJ): $(SRC) $(INC)
-	$(CA65) --cpu 6502 -o $@ $<
+	$(CA65) --cpu 6502 -g -o $@ $<
 
 $(BIN): $(OBJ) $(CFG)
 	$(LD65) -C $(CFG) -m $(MAP) -Ln $(LBL) -o $@ $<
